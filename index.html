@@ -11012,6 +11012,188 @@
       }
     })();
   </script>
+    <!-- ===== PROMO CODE DISPLAY + 'RNS' SELF COURIER PATCH (PASTE JUST ABOVE </body>) ===== -->
+  <script>
+    (function() {
+      /* Helper: Extract Applied Promo Code Info Safely (Works for Manual Checkout & AI Orders) */
+      function getAppliedPromoInfo(ord) {
+        if (!ord || !ord.promoUsed) return null;
+        var discAmt = (ord.totals && Number(ord.totals.promoDiscount) > 0) ? Number(ord.totals.promoDiscount) : 0;
+        if (typeof ord.promoUsed === "string") {
+          var strCode = ord.promoUsed.trim().toUpperCase();
+          return strCode ? { code: strCode, rateLabel: "", discountAmt: discAmt } : null;
+        }
+        var code = String(ord.promoUsed.code || "").trim().toUpperCase();
+        if (!code) return null;
+        var rateLabel = ord.promoUsed.type === "FLAT"
+          ? ("Flat ₹" + (Number(ord.promoUsed.discount) || 0) + " OFF")
+          : ((Number(ord.promoUsed.discount) || 0) + "% OFF");
+        return { code: code, rateLabel: rateLabel, discountAmt: discAmt };
+      }
+
+      /* 1A. Owner Portal Workspace: Clearly Mention Applied Promo Code & Bill Breakdown */
+      var _origRenderWs = window.renderSelectedOrderWorkspace;
+      if (typeof _origRenderWs === "function") {
+        window.renderSelectedOrderWorkspace = function() {
+          _origRenderWs.apply(this, arguments);
+
+          var ws = document.getElementById("orderWorkspaceArea");
+          if (!ws || !Array.isArray(window.ordersList) || !window.SELECTED_ORDER_ID) return;
+          var ord = window.ordersList.find(function(o) { return o.id === window.SELECTED_ORDER_ID; });
+          var pInfo = getAppliedPromoInfo(ord);
+          if (!pInfo) return;
+
+          /* Prevent duplicates on re-render */
+          var oldBox = ws.querySelector(".rns-owner-promo-box");
+          if (oldBox) oldBox.remove();
+
+          var t = ord.totals || {};
+          var mrpTot   = Number(t.totalMrp || 0).toFixed(2);
+          var subOffer = Number(t.subtotalOffer || 0).toFixed(2);
+          var delivAmt = Number(t.deliveryCharge || 0).toFixed(2);
+          var pkgAmt   = Number(t.packagingCharge !== undefined ? t.packagingCharge : 6).toFixed(2);
+          var netBill  = Number(t.grandTotal || 0).toFixed(2);
+
+          var promoDiv = document.createElement("div");
+          promoDiv.className = "rns-owner-promo-box";
+          promoDiv.style.cssText =
+            "margin:8px 0 10px; padding:10px 12px; background:#ecfdf5; color:#065f46; " +
+            "border:1.5px solid #10b981; border-left:5px solid #059669; border-radius:9px; font-size:12.5px; line-height:1.55;";
+          promoDiv.innerHTML =
+            '<div style="font-weight:900; font-size:13px; color:#047857;">' +
+              '🎟️ Promo Code Applied: <span style="background:#d1fae5; padding:2px 7px; border-radius:5px;">' + escHtml(pInfo.code) + '</span>' +
+              (pInfo.rateLabel ? (' (' + escHtml(pInfo.rateLabel) + ')') : '') +
+              (pInfo.discountAmt > 0 ? (' — <strong>− ₹' + pInfo.discountAmt.toFixed(2) + '</strong>') : '') +
+            '</div>' +
+            '<div style="font-size:11.5px; margin-top:4px; color:#065f46;">' +
+              'MRP: ₹' + mrpTot + ' | Offer Subtotal: ₹' + subOffer +
+              (pInfo.discountAmt > 0 ? (' | Promo Discount: <strong>− ₹' + pInfo.discountAmt.toFixed(2) + '</strong>') : '') +
+              ' | Delivery: ₹' + delivAmt + ' | Packaging: ₹' + pkgAmt +
+              ' → <strong>Net Bill: ₹' + netBill + '</strong>' +
+            '</div>';
+
+          /* Insert right above Billed Medicines list in the left workspace column */
+          var strongs = ws.querySelectorAll(".ws-box strong");
+          var inserted = false;
+          for (var i = 0; i < strongs.length; i++) {
+            if (strongs[i].textContent.indexOf("Billed Medicines") !== -1) {
+              var headerRow = strongs[i].parentElement;
+              if (headerRow && headerRow.parentElement) {
+                headerRow.parentElement.insertBefore(promoDiv, headerRow.nextSibling);
+                inserted = true;
+                break;
+              }
+            }
+          }
+          if (!inserted) {
+            var firstBox = ws.querySelector(".ws-box");
+            if (firstBox) firstBox.insertBefore(promoDiv, firstBox.firstChild);
+          }
+        };
+      }
+
+      /* 1B. Owner Stage Popup List: Show Small Promo Tag on Promo Orders */
+      var _origStagePopup = window.openStageOrdersPopup;
+      if (typeof _origStagePopup === "function") {
+        window.openStageOrdersPopup = function() {
+          _origStagePopup.apply(this, arguments);
+          var listEl = document.getElementById("stagePopupList");
+          if (!listEl || !Array.isArray(window.ordersList)) return;
+
+          var rows = listEl.querySelectorAll(".popup-order-row");
+          for (var i = 0; i < rows.length; i++) {
+            var oc = rows[i].getAttribute("onclick") || "";
+            var m = oc.match(/pickOrderFromPopup\('([^']+)'\)/);
+            if (!m || !m[1]) continue;
+            var ord = window.ordersList.find(function(o) { return o.id === m[1]; });
+            var pInfo = getAppliedPromoInfo(ord);
+            if (!pInfo) continue;
+
+            var topBar = rows[i].querySelector("div > div");
+            if (topBar && !topBar.querySelector(".rns-popup-promo-pill")) {
+              var span = document.createElement("span");
+              span.className = "rns-popup-promo-pill";
+              span.style.cssText = "background:#d1fae5; color:#047857; font-size:10.5px; font-weight:800; padding:2px 7px; border-radius:999px;";
+              span.textContent = "🎟️ " + pInfo.code + (pInfo.discountAmt > 0 ? (" (−₹" + pInfo.discountAmt.toFixed(0) + ")") : "");
+              topBar.appendChild(span);
+            }
+          }
+        };
+      }
+
+      /* 1C. Customer Tracking Portal: Mention Applied Promo Code on the Order Card */
+      var _origTrackSearch = window.searchCustomerTracking;
+      if (typeof _origTrackSearch === "function") {
+        window.searchCustomerTracking = async function() {
+          await _origTrackSearch.apply(this, arguments);
+          var box = document.getElementById("trackResultsContainer");
+          if (!box || !Array.isArray(window.ordersList)) return;
+
+          var cards = box.children;
+          for (var i = 0; i < cards.length; i++) {
+            var card = cards[i];
+            if (card.querySelector(".rns-track-promo-line")) continue;
+            var titleEl = card.querySelector("strong");
+            if (!titleEl) continue;
+            var m = titleEl.textContent.match(/Order No\.:\s*([^\s]+)/i);
+            if (!m || !m[1]) continue;
+
+            var ord = window.ordersList.find(function(o) { return o.id === m[1].trim(); });
+            var pInfo = getAppliedPromoInfo(ord);
+            if (!pInfo) continue;
+
+            var pLine = document.createElement("div");
+            pLine.className = "rns-track-promo-line";
+            pLine.style.cssText =
+              "margin:6px 0 8px; padding:7px 11px; background:#ecfdf5; color:#047857; " +
+              "border:1px solid #6ee7b7; border-radius:8px; font-size:12.5px; font-weight:800;";
+            pLine.innerHTML =
+              "🎟️ Promo Code Applied: <strong>" + escHtml(pInfo.code) + "</strong>" +
+              (pInfo.rateLabel ? (" (" + escHtml(pInfo.rateLabel) + ")") : "") +
+              (pInfo.discountAmt > 0 ? (" — Saved ₹" + pInfo.discountAmt.toFixed(2)) : "");
+
+            var divs = card.querySelectorAll("div");
+            var placed = false;
+            for (var j = 0; j < divs.length; j++) {
+              if (divs[j].textContent.indexOf("Net Payable Bill:") !== -1) {
+                divs[j].parentNode.insertBefore(pLine, divs[j].nextSibling);
+                placed = true;
+                break;
+              }
+            }
+            if (!placed) card.appendChild(pLine);
+          }
+        };
+      }
+
+      /* 2. 'RNS...' Tracking Number -> Auto-Detect Courier Company as 'Self' (Delivery Time Strictly by Pincode) */
+      var _origDetectBrand = window.detectCourierBrandByPattern;
+      window.detectCourierBrandByPattern = function(trackingNum) {
+        var id = String(trackingNum || "").trim();
+        if (/^rns/i.test(id)) return "Self";
+        return typeof _origDetectBrand === "function" ? _origDetectBrand(id) : "Local Delivery";
+      };
+
+      var _origDetectLinks = window.detectCourierTrackingLinks;
+      window.detectCourierTrackingLinks = function(trackingId, courierHint) {
+        var id = String(trackingId || "").trim();
+        var hint = String(courierHint || "").trim();
+        if (/^rns/i.test(id) || /^self$/i.test(hint)) {
+          return { name: "Self", url: "" };
+        }
+        return typeof _origDetectLinks === "function" ? _origDetectLinks(id, hint) : { name: hint || "Local Delivery", url: "" };
+      };
+
+      var _origCalcDeliveryTime = window.calculateDeliveryTimeFromAddress;
+      window.calculateDeliveryTimeFromAddress = function(addressStr, detectedCourier) {
+        /* Delivery time continues strictly by address Pincode; falls back to local if no pincode & courier is Self */
+        var courierForFallback = /^self$/i.test(String(detectedCourier || "").trim()) ? "Local Delivery" : detectedCourier;
+        return typeof _origCalcDeliveryTime === "function"
+          ? _origCalcDeliveryTime(addressStr, courierForFallback)
+          : "3 se 4 working days";
+      };
+    })();
+  </script>
 </body>
 </html>
 <!-- ===== PART 6 END ===== -->
