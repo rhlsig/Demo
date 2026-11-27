@@ -11194,6 +11194,22 @@
       };
     })();
   </script>
+    <!-- ===== AUTO-DETECT CURRENT SITE URL FOR ?pay= & ?track= ===== -->
+  <script>
+    (function() {
+      if (window.location && /^https?:$/i.test(window.location.protocol)) {
+        var base = window.location.origin + window.location.pathname;
+        base = base.replace(/index\.html$/i, "");
+        if (base.slice(-1) !== "/") base += "/";
+        window.getDirectPayPageUrl = function(payId) {
+          return base + "?pay=" + encodeURIComponent(String(payId || "").trim());
+        };
+        window.getDirectOrderTrackUrl = function(orderNo) {
+          return base + "?track=" + encodeURIComponent(String(orderNo || "").trim());
+        };
+      }
+    })();
+  </script>
 </body>
 </html>
 <!-- ===== PART 6 END ===== -->
